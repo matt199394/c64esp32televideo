@@ -10,7 +10,11 @@ deterministico 40x25, e invia al C64 screen codes + color RAM + data/ora.
 firmware dell'ESP32.
 
 ![menu](docs/snap1.png)
+
 ![pagina](docs/snap2.png)
+
+*(screenshot catturati con VICE eseguendo `c64/televideo_mock.prg`, che
+include 12 pagine e un orario simulato)*
 
 ## Caratteristiche
 

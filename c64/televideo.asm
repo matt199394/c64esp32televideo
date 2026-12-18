@@ -530,12 +530,50 @@ tv_request_page
         sta ptr2+1
         jsr copy1000
         jsr set_text_vic
+        jsr mock_set_clock
         jsr draw_big_title
+        jsr draw_date
+        jsr update_clock
         jsr draw_page_overlay
         rts
 .notfound
         jsr show_local_error
         rts
+
+; In MOCK (VICE) simula un orario fisso per data/ora e TOD CIA2.
+mock_set_clock
+        ldx #0
+.dloop
+        lda mock_date_str,x
+        jsr conv_char_to_screen
+        sta date_buf,x
+        inx
+        cpx #9
+        bne .dloop
+        lda #1
+        sta date_valid
+        lda $dd0e
+        ora #$80                ; TOD 50 Hz
+        sta $dd0e
+        lda $dd0f
+        and #$7f
+        sta $dd0f
+        lda #$91                ; 11:08:59 PM -> 23:08:59
+        sta $dd0b
+        lda #$08
+        sta $dd0a
+        lda #$59
+        sta $dd09
+        lda #0
+        sta $dd08
+        lda #1
+        sta clock_valid
+        lda #$ff
+        sta clock_hm
+        sta clock_hm+1
+        sta clock_sec_last
+        rts
+mock_date_str !text "Ve 18 dic",0
 } else {
 !zone tv_request_page
 tv_request_page
@@ -1854,7 +1892,7 @@ ml11    !text "401  ALMANACCO",0
 str_title          !text "RAI TELEVIDEO",0
 str_subtitle       !text "TELEVIDEO RAI VIA ESP32",0
 str_menu_help1     !text "SU/GIU: SELEZIONA   INVIO: APRI",0
-str_menu_help2     !text "PAGINE TELEVIDEO DAL PC",0
+str_menu_help2     !text "PAGINE TELEVIDEO DIRETTE DA RAI",0
 str_menu_help3     !text "Q: ESCI",0
 str_page_help      !text "SU/GIU=PAG  F1=MENU  R=RELOAD  Q=ESCI",0
 str_status_pag     !text "PAG",0

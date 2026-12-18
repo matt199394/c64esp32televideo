@@ -9,9 +9,11 @@ deterministico 40x25, e invia al C64 screen codes + color RAM + data/ora.
 **Non servono PC né SD**: il PRG C64 (`televideo.prg`) è incorporato nel
 firmware dell'ESP32.
 
-![menu](docs/vice_menu.png)
-
-![pagina](docs/vice_page_101.png)
+| Menu | Pagina 100 — INDICE GENERALE |
+|---|---|
+| ![menu](docs/vice_menu.png) | ![pagina 100](docs/vice_page_100.png) |
+| **Pagina 101 — ULTIM'ORA** | **Pagina 401 — ALMANACCO** |
+| ![pagina 101](docs/vice_page_101.png) | ![pagina 401](docs/vice_page_401.png) |
 
 *(screenshot catturati con VICE eseguendo `c64/televideo_mock.prg`, che
 include 12 pagine e un orario simulato)*

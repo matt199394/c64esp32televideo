@@ -1,0 +1,15 @@
+# credenziali locali
+esp32Televideo/secrets.h
+
+# Python
+__pycache__/
+*.pyc
+
+# output di build locali
+c64/c64esp8kBOOT.bin
+c64/c64esp8kBOOT_dbg.bin
+W27C512_*.bin
+c64_petscii_preview/build/
+*.lbl
+*.vs
+*.rep

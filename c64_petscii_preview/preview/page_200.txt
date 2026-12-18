@@ -1,0 +1,24 @@
+               PAGINA 200
+────────────────────────────────────────
+   201     CALCIO      229 BREVI CALCIO
+   202→208 SERIE A     288 CALCIO DONNE
+   209→213 SERIE B     260 ALTRI SPORT
+   214→216 SERIE C     299 BREVISSIME
+   251→259 SERIE D
+         CALCIO CLUB SERIE A
+ 230 Atalanta  237 Inter    244 Parma
+ 231 Bologna   238 Juventus 245 Roma
+ 232 Cagliari  239 Lazio    246 Sassuolo
+ 233 Como      240 Lecce    247 Torino
+ 234 Fiorent.  241 Milan    248 Udinese
+ 235 Frosinone 242 Monza    249 Venezia
+ 236 Genoa     243 Napoli
+
+         250 CALCIO CLUB SERIE B
+
+
+
+
+
+
+

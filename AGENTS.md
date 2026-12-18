@@ -227,20 +227,88 @@ poi 1000 ASCII (traslitterati), 1000 colori fg C64, 1000 colori bg C64
   (aggiornati anche `tv_core.cpp` e `teletext_ocr.py`).
   Verificato su hardware reale: pagina, data/ora, secondi, titolo e blink OK.
 - **Repo dedicata**: creata `matt199394/c64esp32televideo` (copia organizzata
-  di firmware dedicato, PRG, bootstrap e tool PC).
+  di firmware dedicato, PRG, bootstrap e tool PC). Layout del repo:
+  `esp32Televideo/`, `c64/`, `tools/`, `c64_petscii_preview/`, tool PC e
+  Python OCR nella root, screenshot in `docs/`.
+- **Mock e screenshot VICE (2026-12-18)**: `c64/televideo_mock.inc` rigenerato
+  con il layout attuale (titolo righe 1-2, separatore riga 3, testo da riga 4)
+  per le 12 pagine; nel build `MOCK` `mock_set_clock` simula data/ora
+  `Ve 18 dic 23:08:59` scrivendo il TOD di CIA2 e `date_buf`. Aggiunto
+  `tools/make_mock_pages.py` per rigenerare il mock. Aggiunta stringa menu
+  `PAGINE TELEVIDEO DIRETTE DA RAI` e rigenerato `tv_prg.h` (PRG 4249 byte).
+  Quattro screenshot reali catturati con VICE (`x64sc` headless,
+  `-autostartprgmode 1 -limitcycles ... -exitscreenshot`):
+  `docs/vice_menu.png`, `docs/vice_page_100.png`,
+  `docs/vice_page_101.png`, `docs/vice_page_401.png`; i vecchi
+  `snap1.png`/`snap2.png` (presi da un altro programma come riferimento) sono
+  stati rimossi e rinominati per evitare cache GitHub.
 
 ---
 
 ## Comandi utili
 
-### PC server
+Tutti i comandi qui sotto sono relativi al repository dedicato
+`/home/matteo/lavoro/c64esp32televideo` (https://github.com/matt199394/c64esp32televideo).
+
+### Configurazione WiFi
 
 ```bash
-cd /home/matteo/lavoro/esp32televideo
-python3 televideo_server.py --port 8080
+cd /home/matteo/lavoro/c64esp32televideo/esp32Televideo
+cp secrets.example.h secrets.h    # inserire ssid/password; non committare
 ```
 
-### Firmware gateway ESP32
+### Firmware dedicato ESP32
+
+```bash
+cd /home/matteo/lavoro/c64esp32televideo
+arduino-cli compile --fqbn esp32:esp32:mhetesp32minikit esp32Televideo
+arduino-cli upload  -p /dev/ttyACM0 --fqbn esp32:esp32:mhetesp32minikit esp32Televideo
+```
+
+### PRG C64 (reale e mock VICE)
+
+```bash
+cd /home/matteo/lavoro/c64esp32televideo/c64
+acme televideo.asm              # -> televideo.prg (incorporato nel firmware)
+acme -DMOCK=1 televideo.asm     # -> televideo_mock.prg (per VICE)
+x64sc -autostartprgmode 1 -autostart televideo_mock.prg
+```
+
+### Bootstrap EPROM 27C512 / SD2IEC
+
+```bash
+cd /home/matteo/lavoro/c64esp32televideo/c64
+acme bootstrap.asm              # -> c64esp8kBOOT.bin (8K)
+acme bootstrap_sd.asm           # -> boot_sd.prg
+cd ..
+./tools/make_eprom_image.sh all c64/c64esp8kBOOT.bin
+```
+
+### Rigenerare asset / mock
+
+Se si modifica `c64/televideo.asm` o `teletext_font.py`:
+
+```bash
+cd /home/matteo/lavoro/c64esp32televideo/esp32Televideo
+python3 make_assets.py          # -> televideo_font.h + tv_prg.h
+```
+
+Se si vuole rigenerare il mock a 12 pagine per VICE:
+
+```bash
+cd /home/matteo/lavoro/c64esp32televideo
+python3 tools/make_mock_pages.py   # -> c64/televideo_mock.inc
+```
+
+### PC (opzionale)
+
+```bash
+cd /home/matteo/lavoro/c64esp32televideo
+python3 televideo_tty.py          # viewer curses
+python3 televideo_server.py --port 8080   # gateway HTTP LAN (TTX1)
+```
+
+### Gateway ESP32 separato (repo c64esp32cart)
 
 ```bash
 cd /home/matteo/lavoro/c64esp32cart
@@ -248,43 +316,23 @@ arduino-cli compile --fqbn esp32:esp32:mhetesp32minikit c64esp32Cart
 arduino-cli upload  -p /dev/ttyACM0 --fqbn esp32:esp32:mhetesp32minikit c64esp32Cart
 ```
 
-### PRG C64
-
-```bash
-cd /home/matteo/lavoro/c64esp32cart
-acme televideo.asm              # -> televideo.prg
-acme -DMOCK=1 televideo.asm     # -> televideo_mock.prg
-x64sc -autostartprgmode 1 -autostart televideo_mock.prg
-```
-
-### Firmware dedicato ESP32
-
-```bash
-cd /home/matteo/lavoro/c64esp32cart
-arduino-cli compile --fqbn esp32:esp32:mhetesp32minikit esp32Televideo
-arduino-cli upload  -p /dev/ttyACM0 --fqbn esp32:esp32:mhetesp32minikit esp32Televideo
-```
-
-Se si modifica `televideo.asm` o il font OCR:
-
-```bash
-cd /home/matteo/lavoro/c64esp32cart/esp32Televideo
-python3 make_assets.py
-```
-
 ---
 
 ## Note e limiti noti
 
-- L'API RAI non è documentata: può cambiare.
+- L'API/immagini RAI non sono documentate: possono cambiare.
 - Nel gateway l'HTTPS è gestito dal PC; nello sketch dedicato l'ESP32 usa
-  `WiFiClientSecure` con `setInsecure()` (possibile miglioria: CA root).
+  `WiFiClientSecure` con `setCACert(RAI_ROOT_CA)` (DigiCert Global Root G2) e
+  richiede l'orario NTP valido per la verifica del certificato.
 - Il modello PNG gestito è solo 644x400 RGB8 non interlacciato; pagine con
   banner di dimensioni diverse danno schermata di errore.
 - Nel firmware dedicato la decodifica PNG usa `tinfl` della ROM ESP32, con
-  dizionario 32 KB e decoder OCR allocati su heap durante la richiesta.
-- La memoria statica del firmware gateway è all'88%; per questo la versione
-  dedicata è separata (79% flash, 57 KB RAM statica).
+  dizionario 32 KB e `tinfl_decompressor` allocati su heap durante la
+  richiesta; il decoder OCR (~56 KB) è un'istanza statica. Uso attuale:
+  79% flash, 107 KB RAM statica, ~220 KB heap libero.
+- Il titolo grande è disponibile solo per le 12 pagine del menu; per pagine
+  fuori elenco resta `PAGINA nnn`. La data viene aggiornata al caricamento
+  pagina (non a mezzanotte senza ricaricare).
 - Il logo/riquadri del Televideo vengono approssimati con reverse video e
   caratteri PETSCII; il testo e i colori principali sono fedeli.
-- `secrets.h` non va committato (già in `.gitignore`).
+- `esp32Televideo/secrets.h` non va committato (già in `.gitignore`).

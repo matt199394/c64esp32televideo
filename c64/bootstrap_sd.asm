@@ -1,8 +1,8 @@
 ; ============================================================================
 ;  bootstrap_sd.asm - lo stesso bootstrap della EPROM, ma avviabile da SD2IEC
 ; ----------------------------------------------------------------------------
-;  Serve solo per PROVARE il menu di avvio e il caricamento dei PRG dall'ESP32
-;  senza programmare la 27C512. Il loader e' lo stesso (boot_loader.inc), solo
+;  Serve solo per PROVARE l'avvio diretto e il caricamento del PRG dall'ESP32
+;  senza programmare la EPROM. Il loader e' lo stesso (boot_loader.inc), solo
 ;  che qui viene copiato a $C000 da un piccolo stub BASIC invece che dalla
 ;  EPROM a $8000.
 ;
@@ -14,8 +14,8 @@
 ;       RUN
 ;  (il comando 112 e' innocuo senza cartuccia: $8000-$9FFF e' gia' RAM)
 ;
-;  Requisiti sulla SD dell'ESP32: espnewsauto.prg (+ espsamauto.prg e
-;  samplayer.prg per la scelta 2) nella root.
+;  Requisiti sulla SD dell'ESP32: espnewsauto.prg nella root (nome inviato
+;  nel comando 51; il firmware esp32Televideo lo ignora).
 ; ============================================================================
 
 !to "boot_sd.prg", cbm
@@ -95,7 +95,7 @@ payload_rom = *
 payload_end = *
 BOOT_LEN = payload_end - payload_rom
 
-; schermata del menu di avvio (1024 byte screen code + 1024 colori), generata
+; schermata di avvio (1024 byte screen code + 1024 colori), generata
 ; da tools/make_boot_menu.py. Sta FUORI dal blocco pseudopc: e' un dato che il
 ; loader legge dall'indirizzo in cui viene assemblato (EPROM o PRG su SD).
 !src "boot_menu.inc"

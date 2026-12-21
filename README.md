@@ -143,7 +143,8 @@ Pagina:
 
 | Tasto | Azione |
 |---|---|
-| Su/Giù, Sx/Dx | pagina precedente / successiva nell'elenco |
+| Su/Giù | pagina precedente / successiva nell'elenco |
+| Sx/Dx (o F3/F5, `.`/`,`) | sottopagina successiva / precedente |
 | cifre `0`..`9` + Invio | vai a pagina (1..999) |
 | Delete | cancella una cifra |
 | R | ricarica la pagina (aggiorna anche data/ora da NTP) |
@@ -155,7 +156,7 @@ Pagine nel menu: 100, 101, 102, 103, 120, 121, 130, 140, 150, 160, 200, 401.
 ### Layout della pagina
 
 ```
-riga  0: PAGINA nnn          Ve 18 dic 23:08:59
+riga  0: PAGINA nnn 1/3      Ve 18 dic 23:08:59
 riga  1:          ULTIM'ORA            <- titolo grande 16x16 (giallo)
 riga  2:          (seconda metà titolo)
 riga  3: ────────────────────────────── (separatore ciano)
@@ -164,6 +165,10 @@ riga 23: barra help
 riga 24: barra stato (pagina, indice, input)
 ```
 
+- **Sottopagine**: per le pagine con piu' sottopagine (es. 100 con 11,
+  102 con 3) l'ESP32 scarica l'elenco dall'API RAI e il C64 mostra
+  l'indicatore `n/m` in riga 0 dopo `PAGINA nnn`; Sx/Dx cambiano
+  sottopagina (ciclico) e la richiesta successiva scarica il PNG corretto.
 - **Data/ora**: l'ESP32 invia ora BCD (12h+PM) e data ASCII; il C64 scrive
   l'ora nel TOD di CIA2 (`$DD08-$DD0B`, 50 Hz) e la legge da lì ogni
   secondo. La data viene aggiornata a ogni caricamento pagina.
@@ -176,9 +181,12 @@ riga 24: barra stato (pagina, indice, input)
 
 ### Comando 120 (pagina Televideo)
 
-1. C64 invia `120`, poi `page_lo`, `page_hi` con flow control D7 su `$DF00`.
-2. ESP32 scarica `https://www.rainews.it/tlvd/images/nazionale/16_9_page-<pagina>.png`,
-   esegue OCR e invia un blocco a `$A000`:
+1. C64 invia `120`, poi `page_lo`, `page_hi`, `sub` (indice sottopagina
+   0-based) con flow control D7 su `$DF00`.
+2. ESP32 scarica l'elenco sottopagine RAI (una volta, poi cache in RAM) e il
+   PNG `https://www.rainews.it/tlvd/images/nazionale/16_9_page-<pagina>.png`
+   (prima sottopagina) oppure `...-<pagina>.<valoreAPI+1>.png`, esegue OCR
+   e invia un blocco a `$A000`:
 
 | Offset | Dimensione | Contenuto |
 |---|---|---|
@@ -187,9 +195,12 @@ riga 24: barra stato (pagina, indice, input)
 | `$A7D0` | 1 | colore sfondo globale (`$D021`) |
 | `$A7D1` | 4 | TOD CIA2: ore 12h BCD+PM, min, sec, decimi |
 | `$A7D5` | 9 | data ASCII `"Ve 18 dic"` |
+| `$A7DE` | 1 | indice sottopagina corrente (`0..count-1`) |
+| `$A7DF` | 1 | numero sottopagine della pagina (`>=1`) |
+| `$A7E0` | 1 | flags: bit0 = ora valida, bit1 = data valida |
 
-Lunghezza totale 2014 byte (`$07DE`, header `DE 07 00 A0`). Il PRG accetta
-anche blocchi vecchi da 2001 e 2005 byte (senza data/ora o senza data).
+Lunghezza totale 2020 byte (`$07E4`, header `E4 07 00 A0`). Il PRG accetta
+anche blocchi vecchi da 2001, 2005 e 2014 byte (senza sottopagine/data/ora).
 
 In caso di errore l'ESP32 invia comunque una schermata di errore.
 

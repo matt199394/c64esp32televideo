@@ -243,6 +243,30 @@ poi 1000 ASCII (traslitterati), 1000 colori fg C64, 1000 colori bg C64
   `snap1.png`/`snap2.png` (presi da un altro programma come riferimento) sono
   stati rimossi e rinominati per evitare cache GitHub.
 
+- **Sottopagine + boot diretto (2026-12-21)**: lo stub di avvio
+  (`c64/boot_loader.inc`, schermata in `tools/make_boot_menu.py`) non chiede
+  piu' 1/2: boot diretto al PRG Televideo; `c64/boot_sd.prg` provato OK da
+  SD2IEC prima di scrivere la EPROM. Firmware `esp32Televideo` + 
+  `c64/televideo.asm`: comando 120 ora invia anche `sub` (indice 0-based);
+  l'ESP32 scarica l'elenco sottopagine RAI
+  (`/api/televideo/nazionale/list`, cache compatta ~3 KB in RAM) e il PNG
+  `16_9_page-N.png` / `16_9_page-N.<valoreAPI+1>.png` (gestisce valori con
+  buchi tipo [0,2,3,4]); blocco pagina 2020 byte (`$07E4`) con sub/count/flags
+  a `$A7DE-$A7E0`. C64: Sx/Dx (o F3/F5, `.`/`,`) cambiano sottopagina
+  (ciclico), indicatore `n/m` in riga 0 (es. `PAGINA 102 2/3`), help
+  aggiornato (`SU/GIU=PAG SX/DX=SOTTOPAG F1=MENU Q=ESC`). Mock VICE
+  aggiornato (100 -> 11, 102 -> 3 sottopagine) e verificato. Firmware
+  compilato (79% flash, ~110 KB RAM statica, ~217 KB heap libero), flashata
+  su `/dev/ttyACM0` e **testata OK su C64 reale** (sottopagine comprese).
+- **EPROM AM27C256 (2026-12-21)**: la prima AM27C256 (ID `0x0110`) era
+  difettosa: lettura ID/blank/pin test OK ma scrittura sempre in
+  `Overcurrent protection!` a ogni VPP (9-13 V) e VDD; sostituita con una
+  D27C256 (ID `0x898C`, profilo minipro `27C256@DIP28`, VPP 12 V/VDD 5.5 V),
+  cancellata con UV, blank check OK e scritta con
+  `AM27C256_c64esp8kBOOT.bin` (32K = stub 8K replicato in 4 banchi,
+  verifica OK). Con questa EPROM montata nella cartuccia il C64 parte
+  direttamente sul PRG Televideo gestito dall'ESP32.
+
 ---
 
 ## Comandi utili
@@ -274,14 +298,22 @@ acme -DMOCK=1 televideo.asm     # -> televideo_mock.prg (per VICE)
 x64sc -autostartprgmode 1 -autostart televideo_mock.prg
 ```
 
-### Bootstrap EPROM 27C512 / SD2IEC
+### Bootstrap EPROM 27C512 / 27C256 / SD2IEC
 
 ```bash
 cd /home/matteo/lavoro/c64esp32televideo/c64
 acme bootstrap.asm              # -> c64esp8kBOOT.bin (8K)
 acme bootstrap_sd.asm           # -> boot_sd.prg
 cd ..
+# 27C512 (64K): 8K replicato in tutti gli 8 banchi
 ./tools/make_eprom_image.sh all c64/c64esp8kBOOT.bin
+# 27C256 (32K): 8K replicato nei 4 banchi
+python3 -c "d=open('c64/c64esp8kBOOT.bin','rb').read(); open('AM27C256_c64esp8kBOOT.bin','wb').write(d*4)"
+
+# Scrittura con TL866II+ (minipro)
+minipro -p "27C256@DIP28" -b                                   # blank check
+minipro -p "27C256@DIP28" -w AM27C256_c64esp8kBOOT.bin         # scrittura+verify
+# (per AM27C256 con ID 0x0110 usare -p "AM27C256@DIP28")
 ```
 
 ### Rigenerare asset / mock

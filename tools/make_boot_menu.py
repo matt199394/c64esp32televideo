@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Genera la schermata del menu di avvio presente nella EPROM.
+"""Genera la schermata di avvio (boot diretto) presente nella EPROM.
 
 Produce `boot_menu.inc` per ACME: 1024 byte di screen code ($0400-$07FF) e
-1024 byte di colori ($D800-$DBFF), cioe' il template 40x25 del menu che il
-bootstrap mostra appena la C64 parte dalla cartuccia.
+1024 byte di colori ($D800-$DBFF), cioe' il template 40x25 che il bootstrap
+mostra appena la C64 parte (avvio diretto, senza scelta 1/2).
 
-Il disegno ricalca i menu generati dall'ESP32 (buildMenuScreen in
-c64esp32Cart.ino): cornice doppia azzurra (screen code 64 orizzontale, 93
-verticale, 43 angoli), titolo giallo, sottotitolo grigio chiaro, voci bianche
-con la riga di dettaglio ciano.
+Il disegno e' una cornice doppia azzurra (screen code 64 orizzontale, 93
+verticale, 43 angoli), titolo giallo, sottotitolo grigio chiaro e messaggio
+di avvio diretto; la riga 15 resta bianca per il messaggio del loader.
 
 Uso:
     tools/make_boot_menu.py            # scrive c64/boot_menu.inc
@@ -76,16 +75,12 @@ def build():
     s = Screen()
     s.frame()
 
-    s.center(2, "C64 ESP32 CARTRIDGE", 7)      # giallo
+    s.center(2, "C64 ESP32 TELEVIDEO", 7)      # giallo
     s.center(3, "BY M.ANGELINI", 15)           # grigio chiaro
-    s.center(5, "CHOOSE THE MENU TO LOAD", 1)
+    s.center(5, "DIRECT BOOT FROM ESP32", 1)
 
-    s.put(7, 5, "1) MENU WITHOUT SAM", 1)
-    s.put(8, 8, "NEWS, KOALA, SID, HELP", 3)   # ciano
-    s.put(10, 5, "2) MENU WITH SAM", 1)
-    s.put(11, 8, "SAM TALK, SAM NEWS", 3)
-
-    s.put(13, 5, "PRESS 1 OR 2", 15)
+    s.put(8, 8, "TELEVIDEO RAI ON C64", 3)     # ciano
+    s.put(10, 8, "NO KEY PRESS NEEDED", 3)
 
     # riga 15: qui il loader stampa "LOADING ESPNEWSAUTO.PRG" (CHROUT usa il
     # colore che trova in color RAM, quindi la riga deve essere bianca)

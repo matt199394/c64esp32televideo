@@ -22,7 +22,7 @@ start
         jsr dbg
 }
 
-        ; 0) menu di scelta: 1 = menu normale, 2 = versione SAM
+        ; 0) schermata di avvio: boot diretto, senza scelta 1/2
         jsr menu_boot
 
         ; 1) EXROM alto: la EPROM a $8000 viene rimossa, resta solo RAM
@@ -286,7 +286,8 @@ name_normal !byte 5,19,16,14,5,23,19,1,21,20,15,46,16,18,7,128   ; espnewsauto.p
 name_sam    !byte 5,19,16,19,1,13,1,21,20,15,46,16,18,7,128      ; espsamauto.prg
 
 ; ---------------------------------------------------------------------------
-;  Menu di avvio: 1 = menu normale, 2 = SAM
+;  Schermata di avvio: boot diretto, la variante SAM (comando 113) non si
+;  usa piu' (variant resta 0 = menu normale, caricato subito senza attesa).
 ;  (gira a $C000 con la EPROM ancora mappata: non usa $8000-$9FFF)
 ;  La schermata (cornice, titolo giallo, sottotitolo grigio) e' un template
 ;  40x25 generato da tools/make_boot_menu.py (boot_menu.inc, 1024+1024 byte)
@@ -303,26 +304,13 @@ menu_boot
         jsr copy_menu_colors
 
         lda #0
-        sta variant
-.wait   jsr $ffe4                           ; GETIN: aspetta 1 o 2 (niente timeout)
-        beq .wait
-        cmp #$31                            ; '1'
-        beq .show
-        cmp #$32                            ; '2'
-        bne .wait
-        lda #1
-        sta variant
-.show   lda #1                              ; colore del testo (CHROUT scrive
+        sta variant                         ; sempre variante normale (no SAM)
+        lda #1                              ; colore del testo (CHROUT scrive
         sta $0286                           ; anche la color RAM): bianco
         ldx #15                             ; PLOT: riga 15, colonna 6
         ldy #6
         jsr $e50c
-        lda variant                         ; conferma a video di cosa si carica
-        beq .norm
-        ldx #<msg_load_sam
-        ldy #>msg_load_sam
-        jmp mprint
-.norm   ldx #<msg_load_norm
+        ldx #<msg_load_norm
         ldy #>msg_load_norm
         jmp mprint
 

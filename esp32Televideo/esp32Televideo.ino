@@ -39,6 +39,12 @@
 #include "tv_prg.h"
 #include "tv_core.h"
 
+struct TvSubEntry {
+  uint16_t page;
+  uint16_t off;
+  uint8_t count;
+};
+
 // ---------------------------------------------------------------------------
 // Pin hardware cartuccia c64esp32cart
 // ---------------------------------------------------------------------------
@@ -388,11 +394,11 @@ static bool pngExtractZlib(const uint8_t *png, size_t len,
   return true;
 }
 
-static bool downloadPng(uint16_t pageNo, uint8_t **outBuf, size_t *outLen) {
+// Scarica un URL in un buffer malloc'd (con byte NUL finale).
+static bool httpDownload(const String &url, uint8_t **outBuf, size_t *outLen,
+                         int minSize, int maxSize) {
   if (!wifiConnect(8000)) return false;
   ensureTime();
-  String url = String("https://www.rainews.it/tlvd/images/nazionale/16_9_page-") +
-               String(pageNo) + ".png";
   Serial.printf("TV: GET %s\n", url.c_str());
   WiFiClientSecure client;
   client.setCACert(RAI_ROOT_CA);
@@ -414,15 +420,15 @@ static bool downloadPng(uint16_t pageNo, uint8_t **outBuf, size_t *outLen) {
     return false;
   }
   int size = http.getSize();
-  if (size <= 1000 || size > 200000) {
-    Serial.printf("TV: dimensione PNG inattesa %d\n", size);
+  if (size < minSize || size > maxSize) {
+    Serial.printf("TV: dimensione inattesa %d\n", size);
     http.end();
     client.stop();
     return false;
   }
-  uint8_t *buf = (uint8_t *)malloc((size_t)size);
+  uint8_t *buf = (uint8_t *)malloc((size_t)size + 1);
   if (!buf) {
-    Serial.println("TV: malloc PNG fallito");
+    Serial.println("TV: malloc download fallito");
     http.end();
     client.stop();
     return false;
@@ -446,19 +452,105 @@ static bool downloadPng(uint16_t pageNo, uint8_t **outBuf, size_t *outLen) {
   http.end();
   client.stop();
   if (got != size) {
-    Serial.printf("TV: PNG troncato %d/%d\n", got, size);
+    Serial.printf("TV: download troncato %d/%d\n", got, size);
     free(buf);
     return false;
   }
+  buf[size] = 0;
   *outBuf = buf;
   *outLen = (size_t)size;
   return true;
 }
 
-static bool fetchAndBuildPage(uint16_t pageNo, uint8_t *bgOut) {
+// ---------------------------------------------------------------------------
+// Elenco sottopagine RAI (API list, ~17 KB): per ogni pagina con piu'
+// sottopagine salviamo i valori API (es. 0,2,3,4: possono avere buchi).
+// L'indice 0..count-1 e' quello mostrato sul C64 come "1/N, 2/N...";
+// il valore API v costruisce l'URL del PNG (v=0 -> base, v>0 -> .v+1).
+// ---------------------------------------------------------------------------
+#define TV_MAX_SUBPAGES 256
+#define TV_MAX_SUBVALS 1600
+static TvSubEntry tvSubTable[TV_MAX_SUBPAGES];
+static uint8_t tvSubVals[TV_MAX_SUBVALS];
+static uint16_t tvSubTableLen = 0;
+static uint16_t tvSubValsLen = 0;
+static bool tvSubReady = false;
+
+static bool loadSubTable() {
+  if (tvSubReady) return true;
+  uint8_t *buf = nullptr;
+  size_t len = 0;
+  String url = "https://www.rainews.it/atomatic/televideo-service/api/televideo/nazionale/list";
+  if (!httpDownload(url, &buf, &len, 1000, 120000)) {
+    Serial.println("TV: elenco sottopagine non disponibile");
+    return false;
+  }
+  const char *p = (const char *)buf;
+  tvSubTableLen = 0;
+  tvSubValsLen = 0;
+  while ((p = strstr(p, "\"pageNumber\"")) != nullptr) {
+    p += 12;
+    while (*p == ' ' || *p == ':' || *p == '\t') p++;
+    if (*p < '0' || *p > '9') break;
+    unsigned pg = 0;
+    while (*p >= '0' && *p <= '9') { pg = pg * 10 + (unsigned)(*p - '0'); p++; }
+    const char *q = strstr(p, "\"subPages\"");
+    if (!q) break;
+    q = strchr(q, '[');
+    if (!q) break;
+    q++;
+    uint16_t off = tvSubValsLen;
+    uint8_t cnt = 0;
+    while (*q && *q != ']') {
+      if (*q >= '0' && *q <= '9') {
+        unsigned v = 0;
+        while (*q >= '0' && *q <= '9') { v = v * 10 + (unsigned)(*q - '0'); q++; }
+        if (pg <= 999 && v <= 250 && tvSubValsLen < TV_MAX_SUBVALS) {
+          tvSubVals[tvSubValsLen++] = (uint8_t)v;
+          cnt++;
+        }
+      } else {
+        q++;
+      }
+    }
+    if (*q == ']') q++;
+    if (cnt > 1 && tvSubTableLen < TV_MAX_SUBPAGES) {
+      tvSubTable[tvSubTableLen].page = (uint16_t)pg;
+      tvSubTable[tvSubTableLen].off = off;
+      tvSubTable[tvSubTableLen].count = cnt;
+      tvSubTableLen++;
+    } else {
+      tvSubValsLen = off;
+    }
+    p = q;
+  }
+  free(buf);
+  tvSubReady = (tvSubTableLen > 0);
+  Serial.printf("TV: elenco sottopagine: %u pagine multi, %u valori\n",
+                (unsigned)tvSubTableLen, (unsigned)tvSubValsLen);
+  return tvSubReady;
+}
+
+static const TvSubEntry *findSubEntry(uint16_t page) {
+  if (!loadSubTable()) return nullptr;
+  for (uint16_t i = 0; i < tvSubTableLen; i++)
+    if (tvSubTable[i].page == page) return &tvSubTable[i];
+  return nullptr;
+}
+
+static bool downloadPng(uint16_t pageNo, uint8_t subVal,
+                        uint8_t **outBuf, size_t *outLen) {
+  String url = String("https://www.rainews.it/tlvd/images/nazionale/16_9_page-") +
+               String(pageNo);
+  if (subVal > 0) url += String(".") + String((unsigned)subVal + 1);
+  url += ".png";
+  return httpDownload(url, outBuf, outLen, 1000, 200000);
+}
+
+static bool fetchAndBuildPage(uint16_t pageNo, uint8_t subVal, uint8_t *bgOut) {
   uint8_t *png = nullptr;
   size_t pngLen = 0;
-  if (!downloadPng(pageNo, &png, &pngLen)) return false;
+  if (!downloadPng(pageNo, subVal, &png, &pngLen)) return false;
   uint8_t *z = nullptr;
   size_t zlen = 0;
   bool ok = pngExtractZlib(png, pngLen, &z, &zlen);
@@ -534,9 +626,17 @@ static void buildErrorTemplate(const char *l1, const char *l2) {
   tvCenter(20, "PREMI R PER RIPROVARE", 15);
 }
 
+// Blocco pagina a $A000 (2020 byte = $07E4):
+//  1000 screen + 1000 colori + bg
+//  $A7D1..$A7D4 TOD (4 byte, 0 se assente)
+//  $A7D5..$A7DD data ASCII (9 byte, spazi se assente)
+//  $A7DE indice sottopagina (0..count-1)
+//  $A7DF numero sottopagine (>=1)
+//  $A7E0 flags: bit0=ora valida, bit1=data valida
 static void sendTvTemplate(uint8_t bgColor, const uint8_t *tod,
-                           const char *date) {
-  const unsigned int len = tod ? (date ? 2014 : 2005) : 2001;
+                           const char *date, uint8_t subIdx,
+                           uint8_t subCount) {
+  const unsigned int len = 2020;
   sendByte((byte)len);
   sendByte((byte)(len >> 8));
   sendByte(0x00);
@@ -544,12 +644,17 @@ static void sendTvTemplate(uint8_t bgColor, const uint8_t *tod,
   for (unsigned int i = 0; i < 1000; i++) sendByte(tvScreen[i]);
   for (unsigned int i = 0; i < 1000; i++) sendByte(tvColors[i]);
   sendByte(bgColor);
-  if (tod) {
-    for (int i = 0; i < 4; i++) sendByte(tod[i]);
-    if (date) {
-      for (int i = 0; i < 9; i++) sendByte((uint8_t)date[i]);
-    }
-  }
+  for (int i = 0; i < 4; i++) sendByte(tod ? tod[i] : (uint8_t)0);
+  for (int i = 0; i < 9; i++) sendByte(date ? (uint8_t)date[i] : (uint8_t)' ');
+  sendByte(subIdx);
+  sendByte(subCount ? subCount : 1);
+  uint8_t flags = 0;
+  if (tod) flags |= 1;
+  if (date) flags |= 2;
+  sendByte(flags);
+  sendByte(0);
+  sendByte(0);
+  sendByte(0);
 }
 
 // ---------------------------------------------------------------------------
@@ -608,15 +713,30 @@ static void cmdSendEntry() {
 static void handleTvPage() {
   int lo = readByteC64(2500);
   int hi = (lo < 0) ? -1 : readByteC64(2500);
+  int subIn = (hi < 0) ? -1 : readByteC64(1500);
   uint16_t pageNo = 0;
   uint8_t bg = 0;
+  uint8_t subIdx = 0;
+  uint8_t subCount = 1;
   bool ok = false;
   if (lo >= 0 && hi >= 0) {
     pageNo = (uint16_t)lo | ((uint16_t)hi << 8);
-    Serial.printf("TV: richiesta pagina %u\n", pageNo);
-    ok = fetchAndBuildPage(pageNo, &bg);
+    uint16_t reqIdx = (subIn >= 0) ? (uint16_t)subIn : 0;
+    uint8_t subVal = 0;
+    const TvSubEntry *e = findSubEntry(pageNo);
+    if (e && e->count > 1) {
+      subCount = e->count;
+      reqIdx = reqIdx % subCount;
+      subIdx = (uint8_t)reqIdx;
+      subVal = tvSubVals[e->off + subIdx];
+    }
+    Serial.printf("TV: richiesta pagina %u sub %u/%u (api %u)\n",
+                  pageNo, (unsigned)subIdx + 1, subCount, subVal);
+    ok = fetchAndBuildPage(pageNo, subVal, &bg);
   }
   if (!ok) {
+    subIdx = 0;
+    subCount = 1;
     if (pageNo) buildErrorTemplate("PAGINA NON DISPONIBILE", "CONTROLLA WIFI / RAI");
     else buildErrorTemplate("ERRORE COMANDO", "PARAMETRI MANCANTI");
     bg = 0;
@@ -624,7 +744,8 @@ static void handleTvPage() {
   uint8_t tod[4];
   char date[10] = "";
   bool hasTod = buildTod(tod, date);
-  sendTvTemplate(bg, hasTod ? tod : nullptr, hasTod ? date : nullptr);
+  sendTvTemplate(bg, hasTod ? tod : nullptr, hasTod ? date : nullptr,
+                 subIdx, subCount);
 }
 
 // ---------------------------------------------------------------------------

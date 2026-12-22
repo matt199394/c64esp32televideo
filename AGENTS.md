@@ -96,13 +96,9 @@ Risultato: 25 righe con numero pagina e testo interpretabile.
 - `teletext_font.py` — 82 template 16x16 (hex) generati dalle pagine campione.
 - `televideo_tty.py` — viewer terminale curses con navigazione pagine,
   sottopagine, regioni, auto-refresh 60 s, dump, immagine locale, mock.
-- `televideo_server.py` — gateway HTTP LAN per ESP32:
-  - `/televideo/ping`
-  - `/televideo/list`
-  - `/televideo/<regione>/list`
-  - `/televideo/<regione>/<pagina>[/<sub>]`
-  - formati: `ttx1` (binario), `txt`, `json`; `?refresh=1`
-  - cache breve (10 s pagine, 60 s liste)
+- il gateway HTTP LAN `televideo_server.py` (formato TTX1) usato dal
+  firmware `c64esp32Cart` NON fa parte di questo repository: e' gestito
+  separatamente nel contesto `c64esp32Cart` / `/home/matteo/lavoro/esp32televideo`.
 - `README.md`, `requirements.txt`
 - `AGENTS.md` — questo file.
 - `c64_petscii_preview/` — versione C64 standalone per VICE con 6 pagine
@@ -337,7 +333,6 @@ python3 tools/make_mock_pages.py   # -> c64/televideo_mock.inc
 ```bash
 cd /home/matteo/lavoro/c64esp32televideo
 python3 televideo_tty.py          # viewer curses
-python3 televideo_server.py --port 8080   # gateway HTTP LAN (TTX1)
 ```
 
 ### Gateway ESP32 separato (repo c64esp32cart)

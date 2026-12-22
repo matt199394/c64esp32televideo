@@ -67,7 +67,6 @@ include 12 pagine e un orario simulato)*
 ├── teletext_ocr.py      OCR PNG -> 40x25 (versione Python di riferimento)
 ├── teletext_font.py     template OCR Python
 ├── televideo_tty.py     viewer curses per terminale
-├── televideo_server.py  gateway HTTP LAN (formato TTX1, uso con gateway PC)
 ├── AGENTS.md            diario di sviluppo
 └── requirements.txt
 ```
@@ -211,20 +210,16 @@ In caso di errore l'ESP32 invia comunque una schermata di errore.
 - `53` → invia il PRG incorporato: header len + load address `$0801` + bytes;
 - `60` → entry point in 2 byte a `$0339` (`$080D`).
 
-### Formato gateway `TTX1` (opzionale, per `televideo_server.py`)
-
-Header 12 byte little-endian: `"TTX1"`, pagina uint16, sottopagina uint16,
-cols=40, rows=25, flags, region_len, region name; poi 1000 ASCII, 1000 fg C64,
-1000 bg C64. Usato dal gateway sul PC (firmware `c64esp32Cart`), non dal
-firmware dedicato.
-
 ## Tool PC (opzionali)
+
+Il gateway LAN con formato `TTX1` (usato dal firmware `c64esp32Cart` tramite
+`televideo.prg`) non fa parte di questo progetto dedicato: è gestito
+separatamente nel contesto `c64esp32Cart`.
 
 ```bash
 pip install -r requirements.txt
 
 python3 televideo_tty.py          # viewer curses per terminale
-python3 televideo_server.py --port 8080   # gateway HTTP LAN (TTX1)
 ```
 
 `c64_petscii_preview/` contiene una versione C64 solo testo per VICE con 6

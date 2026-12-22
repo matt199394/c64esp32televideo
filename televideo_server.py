@@ -24,6 +24,11 @@ Endpoints
   GET /televideo/<regione>/<pagina>[/<sub>][?format=ttx1|json|txt]
       default format is ttx1 (compact binary for ESP32/C64)
 
+  GET /televideo/<regione>/<pagina>/idx/<indice>[?format=ttx1|json|txt]
+      subpage by 0-based index in the page's subPages list (holes allowed),
+      like the dedicated esp32Televideo firmware; the response includes
+      sub index/count for the C64 "n/m" indicator.
+
 Binary ttx1 format (little-endian)
 ----------------------------------
 
@@ -40,6 +45,12 @@ Binary ttx1 format (little-endian)
                 transliterated: a/e/i/o/u, #, -, >, ?)
   1012+N  1000  foreground colours (C64 VIC colour codes 0..7)
   2012+N  1000  background colours (C64 VIC colour codes 0..7)
+  3012+N  4     TOD for C64 CIA2 (12h BCD + bit7 PM, min BCD, sec BCD, 0)
+  3016+N  9     date ASCII "Ve 18 dic"
+  3025+N  1     current subpage index (0..count-1)
+  3026+N  1     subpage count (>=1)
+  3027+N  1     clock flags: bit0 = TOD valid, bit1 = date valid
+  flags bit7 in header means the 16-byte time/subpage tail is present.
 
 C64 colour codes: 0 black, 1 white, 2 red, 3 cyan, 4 purple, 5 green,
 6 blue, 7 yellow.  The server converts from the decoder palette to C64 codes.
@@ -99,6 +110,31 @@ def ascii_cell(ch: str) -> str:
         if base:
             return base[0]
     return ""
+
+
+IT_WEEKDAYS = ["Do", "Lu", "Ma", "Me", "Gi", "Ve", "Sa"]
+IT_MONTHS = ["gen", "feb", "mar", "apr", "mag", "giu",
+             "lug", "ago", "set", "ott", "nov", "dic"]
+
+
+def now_tod_date():
+    """Local time as C64 CIA2 TOD (4 bytes) + 9-char Italian date."""
+    t = time.localtime()
+    h = t.tm_hour
+    if h == 0:
+        h12, pm = 12, False
+    elif h < 12:
+        h12, pm = h, False
+    elif h == 12:
+        h12, pm = 12, True
+    else:
+        h12, pm = h - 12, True
+    def bcd(v):
+        return ((v // 10) << 4) | (v % 10)
+    tod = bytes([bcd(h12) | (0x80 if pm else 0),
+                 bcd(t.tm_min), bcd(t.tm_sec), 0])
+    date = f"{IT_WEEKDAYS[t.tm_wday]} {t.tm_mday:02d} {IT_MONTHS[t.tm_mon - 1]}"
+    return tod, date.encode("ascii")
 
 
 class TelevideoStore:
@@ -164,6 +200,28 @@ class TelevideoStore:
             }
         return self._cached(key, self.cache_ttl, refresh, producer)
 
+    def page_index(self, region, page_no, sub_idx, refresh=False):
+        """Fetch a page by 0-based subpage index (same mapping as ESP32)."""
+        pages = self.pages(region, refresh=refresh)
+        entry = None
+        for p in pages:
+            if p.get("pageNumber") == page_no:
+                entry = p
+                break
+        subs = entry.get("subPages", []) if entry else []
+        # Come esp32Televideo: solo le pagine con piu' di una sottopagina
+        # usano la lista; le altre hanno sempre indice 0 / valore API 0.
+        if len(subs) <= 1:
+            subs = [0]
+        sub_count = len(subs)
+        idx = sub_idx % sub_count if sub_count else 0
+        api_sub = subs[idx]
+        data = dict(self.page(region, page_no, api_sub, refresh=refresh))
+        data["api_sub"] = api_sub
+        data["sub_idx"] = idx
+        data["sub_count"] = sub_count
+        return data
+
 
 def build_ttx1(data):
     page_obj = data["page_obj"]
@@ -177,10 +235,17 @@ def build_ttx1(data):
             chars.append(ord(c[0]) if c else 32)
             fgs.append(DECODER_TO_C64[cell.fg & 7])
             bgs.append(DECODER_TO_C64[cell.bg & 7])
-    flags = 1 if page_obj.double_lines else 0
+    tod, date = now_tod_date()
+    sub_idx = int(data.get("sub_idx", 0)) & 0xFF
+    sub_count = int(data.get("sub_count", 1))
+    if sub_count < 1:
+        sub_count = 1
+    sub_count &= 0xFF
+    flags = (1 if page_obj.double_lines else 0) | 0x80
     header = struct.pack("<4sHHBBBB", b"TTX1", data["page"] & 0xFFFF,
                          data["sub"] & 0xFFFF, 40, 25, flags, len(region))
-    return bytes(header + region + chars + fgs + bgs)
+    tail = tod + date + bytes([sub_idx, sub_count, 0x03])
+    return bytes(header + region + chars + fgs + bgs + tail)
 
 
 def page_json(data):
@@ -201,6 +266,12 @@ def page_json(data):
         "region": data["region"],
         "page": data["page"],
         "sub": data["sub"],
+        "subIdx": data.get("sub_idx", 0),
+        "subCount": data.get("sub_count", 1),
+        "apiSub": data.get("api_sub", data["sub"]),
+        "date": now_tod_date()[1].decode("ascii"),
+        "tod": list(now_tod_date()[0]),
+        "clockFlags": 3,
         "title": data["title"],
         "body": data["body"],
         "warning": data["warning"],
@@ -242,6 +313,14 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj, ensure_ascii=False),
                    "application/json; charset=utf-8")
 
+    def _send_page(self, data, fmt):
+        if fmt == "txt":
+            self._send(200, page_to_text(data["page_obj"]) + "\n")
+        elif fmt == "json":
+            self._json(200, page_json(data))
+        else:
+            self._send(200, build_ttx1(data), "application/octet-stream")
+
     def do_GET(self):
         parsed = urlparse(self.path)
         parts = [unquote(p) for p in parsed.path.split("/") if p]
@@ -257,6 +336,7 @@ class Handler(BaseHTTPRequestHandler):
                     "/televideo/list\n"
                     "/televideo/<region>/list\n"
                     "/televideo/<region>/<page>[/<sub>]  (default format=ttx1)\n"
+                    "/televideo/<region>/<page>/idx/<subIdx> (0-based index)\n"
                     "  ?format=ttx1|json|txt  ?refresh=1\n"))
                 return
 
@@ -288,6 +368,18 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(200, {"status": "OK", "region": region, "pages": pages})
                 return
 
+            if len(parts) == 5 and parts[0] == "televideo" and parts[3] == "idx":
+                region = parts[1]
+                try:
+                    page_no = int(parts[2])
+                    sub_idx = int(parts[4])
+                except ValueError:
+                    self._json(400, {"status": "ERROR", "error": "page/subIdx non numerici"})
+                    return
+                data = self.store.page_index(region, page_no, sub_idx, refresh=refresh)
+                self._send_page(data, fmt)
+                return
+
             if len(parts) in (3, 4) and parts[0] == "televideo":
                 region = parts[1]
                 try:
@@ -297,12 +389,7 @@ class Handler(BaseHTTPRequestHandler):
                     self._json(400, {"status": "ERROR", "error": "page/sub non numerici"})
                     return
                 data = self.store.page(region, page_no, sub, refresh=refresh)
-                if fmt == "txt":
-                    self._send(200, page_to_text(data["page_obj"]) + "\n")
-                elif fmt == "json":
-                    self._json(200, page_json(data))
-                else:
-                    self._send(200, build_ttx1(data), "application/octet-stream")
+                self._send_page(data, fmt)
                 return
 
             self._json(404, {"status": "ERROR", "error": "endpoint non trovato"})

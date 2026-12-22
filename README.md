@@ -3,11 +3,12 @@
 Televideo RAI sul Commodore 64 usando una ESP32 sulla cartuccia
 [`c64esp32cart`](https://github.com/matt199394/c64esp32cart).
 
-La strada principale è il **firmware dedicato `esp32Televideo`**: l'ESP32
-scarica direttamente da RAI il PNG della pagina, lo decodifica con un OCR
+Il progetto è il **firmware dedicato `esp32Televideo`**: l'ESP32 scarica
+direttamente da RAI il PNG della pagina, lo decodifica con un OCR
 deterministico 40x25, e invia al C64 screen codes + color RAM + data/ora.
 **Non servono PC né SD**: il PRG C64 (`televideo.prg`) è incorporato nel
-firmware dell'ESP32.
+firmware dell'ESP32. (La variante via gateway LAN sul PC per `c64esp32Cart`
+è un progetto separato, versionato in quel repository.)
 
 | Menu | Pagina 100 — INDICE GENERALE |
 |---|---|
@@ -94,7 +95,7 @@ Al boot il log seriale (115200 baud) mostra:
 
 ```
 === esp32Televideo (RAI Televideo diretto) ===
-PRG incorporato: 4240 byte, entry $080D
+PRG incorporato: 4632 byte, entry $080D
 WiFi OK, IP 192.168.1.214
 NTP OK: 23:08:59
 EXROM basso: attendo il bootstrap (comando 112)
@@ -125,8 +126,10 @@ cd ..
 # -> W27C512_c64esp8kBOOT.bin (64K, 8K replicati in tutti i banchi)
 ```
 
-Il menu del bootstrap chiede `1` o `2`: con il firmware `esp32Televideo`
-entrambe le scelte caricano il PRG Televideo incorporato.
+Il bootstrap mostra la schermata di avvio e carica **direttamente** il PRG
+Televideo incorporato (senza chiedere `1` o `2`; il comando 113 non si usa
+piu'). In `boot_loader.inc` la variante resta 0 e il nome file viene ignorato
+dal firmware dedicato.
 
 ## Uso
 
@@ -212,9 +215,9 @@ In caso di errore l'ESP32 invia comunque una schermata di errore.
 
 ## Tool PC (opzionali)
 
-Il gateway LAN con formato `TTX1` (usato dal firmware `c64esp32Cart` tramite
-`televideo.prg`) non fa parte di questo progetto dedicato: è gestito
-separatamente nel contesto `c64esp32Cart`.
+Il gateway LAN con formato `TTX1` usato dal firmware `c64esp32Cart` tramite
+`televideo.prg` non fa parte di questo progetto dedicato: e' versionato nel
+repository `c64esp32cart` (`tools/televideo_server.py`).
 
 ```bash
 pip install -r requirements.txt
